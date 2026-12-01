@@ -30,8 +30,17 @@ uploaded = st.file_uploader(
     help="Use a CSV with a review text column (for example: text or reviewText) and an optional rating column.",
 )
 
-webhook_url = st.secrets.get("N8N_WEBHOOK_URL", os.getenv("N8N_WEBHOOK_URL", "")).strip()
-webhook_secret = st.secrets.get("N8N_WEBHOOK_SECRET", os.getenv("N8N_WEBHOOK_SECRET", "")).strip()
+def get_setting(name: str) -> str:
+    """Read a Streamlit secret when configured, otherwise fall back to env vars."""
+    try:
+        value = st.secrets.get(name, "")
+    except Exception:
+        value = ""
+    return str(value or os.getenv(name, "")).strip()
+
+
+webhook_url = get_setting("N8N_WEBHOOK_URL")
+webhook_secret = get_setting("N8N_WEBHOOK_SECRET")
 
 if uploaded is not None:
     st.success(f"Ready to analyse: {uploaded.name}")
