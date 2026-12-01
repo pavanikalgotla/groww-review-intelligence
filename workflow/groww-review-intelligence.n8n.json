@@ -1,0 +1,512 @@
+{
+  "name": "Groww Review Intelligence - Compact Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Groww Customer Review Upload",
+        "formDescription": "Upload the normalized Groww Google Play reviews CSV.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Groww_Reviews_CSV",
+              "fieldType": "file",
+              "acceptFileTypes": ".csv",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bb8b4985-0455-4c38-991c-c24831589a22",
+      "name": "Upload Groww Reviews CSV",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "Groww_Reviews_CSV",
+        "options": {
+          "enableBOM": true,
+          "relaxQuotes": true,
+          "headerRow": true
+        }
+      },
+      "id": "ced8607f-41ad-4eff-85d0-ceec4200bd14",
+      "name": "Parse CSV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        288,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalise uploaded review rows and split them into batches of 50.\nconst rows = $input.all().map(i => i.json);\n// Keep only rating + trimmed text so each request stays under Groq's free-tier tokens-per-minute limit.\nconst MAX_CHARS = 350;\nconst clean = rows.map(r => {\n  const text = String(r.reviewText ?? r.text ?? r.content ?? r.review ?? '').replace(/\\s+/g, ' ').trim();\n  return {\n    rating: Number(r.reviewRating ?? r.rating ?? r.score ?? 0),\n    text: text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) + '...' : text\n  };\n}).filter(r => r.text);\n\nconst size = 25;\nconst total = Math.ceil(clean.length / size);\nreturn Array.from({length: total}, (_, i) => ({\n  json: {\n    product: 'Groww',\n    source: 'Google Play reviews',\n    batch_number: i + 1,\n    total_batches: total,\n    reviews: clean.slice(i * size, (i + 1) * size)\n  }\n}));"
+      },
+      "id": "4345ffa7-af01-4edc-8d42-dc8d9211b808",
+      "name": "Clean and Batch Reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=\n{\n  \"model\": \"openai/gpt-oss-20b\",\n  \"temperature\": 0,\n  \"max_tokens\": 2500,\n  \"reasoning_effort\": \"low\",\n  \"response_format\": {\n    \"type\": \"json_object\"\n  },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Analyse only the supplied Groww customer reviews. Return valid JSON with batch_number, main_themes (max 5; theme, description, evidence_count), fee_confusion_signals (fee_or_charge, customer_confusion, evidence_count), representative_quotes (up to 3 exact quotes, each under 20 words), notable_observations. Keep descriptions concise. Counts must be counts of reviews in this batch. Do not invent evidence. Do not reproduce full reviews.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify(JSON.stringify($json)) }}\n    }\n  ]\n}\n",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 40000
+            }
+          }
+        }
+      },
+      "id": "d9bd6bdc-4611-4566-bcd0-e76d70252357",
+      "name": "Analyse Each Review Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        848,
+        128
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst inputs = $input.all();\n\nconst batches = inputs.map(i => {\n  const content =\n    i.json.choices?.[0]?.message?.content ??\n    i.json.output?.[0]?.content?.[0]?.text ??\n    '';\n\n  if (typeof content === 'object' && content !== null) return content;\n\n  return JSON.parse(\n    String(content)\n      .replace(/^```json\\s*/i, '')\n      .replace(/\\s*```$/, '')\n      .trim()\n  );\n});\n\nconst groups = {\n  'User Experience': [\n    'user experience',\n    'positive user experience',\n    'user experience and interface',\n    'general satisfaction',\n    'ease of use',\n    'positive user experience and interface',\n    'overall positive experience'\n  ],\n  'Customer Support': [\n    'customer support',\n    'customer service',\n    'customer service issues',\n    'customer support issues',\n    'customer service complaints',\n    'customer support frustration'\n  ],\n  'Technical Issues': [\n    'technical issues',\n    'technical problems',\n    'technical performance',\n    'app performance problems',\n    'trading performance',\n    'operational failures',\n    'user experience issues',\n    'execution and pricing issues',\n    'app performance bugs'\n  ],\n  'Fees and Charges': [\n    'fees and charges',\n    'high fees and charges',\n    'fee concerns',\n    'confusion over charges',\n    'cost and pricing concerns',\n    'withdrawal and fees complaints',\n    'brokerage fees',\n    'fee transparency concerns',\n    'brokerage charge confusion',\n    'selling charges'\n  ],\n  'Other / Feature Requests': [\n    'feature requests',\n    'investment features',\n    'f&o lot limit restrictive'\n  ]\n};\n\nconst themeCounts = Object.entries(groups).map(([theme, aliases]) => {\n  let count = 0;\n\n  for (const b of batches) {\n    for (const t of (b.main_themes || [])) {\n      if (aliases.includes(String(t.theme || '').toLowerCase().trim())) {\n        count += Number(t.evidence_count || 0);\n      }\n    }\n  }\n\n  return {\n    theme,\n    batch_evidence_count: count\n  };\n}).sort((a, b) => b.batch_evidence_count - a.batch_evidence_count);\n\nconst quotes = [];\n\nfor (const b of batches) {\n  for (const q of (b.representative_quotes || [])) {\n    const quote = typeof q === 'string' ? q : q.quote;\n\n    if (quote && !quotes.includes(quote)) {\n      quotes.push(quote);\n    }\n  }\n}\n\nconst feeSignals = batches.flatMap(\n  b => b.fee_confusion_signals || []\n);\n\n// Compact summaries so the generation request fits Groq's free-tier tokens-per-minute limit.\nconst feeMap = {};\nfor (const s of feeSignals) {\n  const label = String(s.fee_or_charge || 'Unspecified').trim();\n  const key = label.toLowerCase();\n  if (!feeMap[key]) feeMap[key] = { fee_or_charge: label, evidence_count: 0, examples: [] };\n  feeMap[key].evidence_count += Number(s.evidence_count || 0);\n  const c = typeof s.customer_confusion === 'string' ? s.customer_confusion.slice(0, 160) : '';\n  if (c && feeMap[key].examples.length < 2) feeMap[key].examples.push(c);\n}\nconst feeSummary = Object.values(feeMap).sort((a, b) => b.evidence_count - a.evidence_count).slice(0, 10);\n\nconst rawThemeMap = {};\nfor (const b of batches) {\n  for (const t of (b.main_themes || [])) {\n    const label = String(t.theme || '').trim();\n    if (!label) continue;\n    const key = label.toLowerCase();\n    if (!rawThemeMap[key]) rawThemeMap[key] = { theme: label, evidence_count: 0 };\n    rawThemeMap[key].evidence_count += Number(t.evidence_count || 0);\n  }\n}\nconst rawThemeTop = Object.values(rawThemeMap).sort((a, b) => b.evidence_count - a.evidence_count).slice(0, 15);\n\nconst evidencePack = {\n  product: 'Groww',\n  total_batches_received: batches.length,\n  theme_counts: themeCounts,\n  representative_quotes: quotes.slice(0, 3),\n  fee_confusion_signals: feeSignals,\n  batch_summaries: batches,\n  fee_signal_summary: feeSummary,\n  raw_theme_top: rawThemeTop,\n  limitations: [\n    'Theme counts are summed from AI batch classifications and are not verified unique-review counts.',\n    'Verify selected quotes against the original CSV before publication.',\n    'Check rating mapping before performing rating-based analysis.',\n    'Only batches received by this node are included.'\n  ],\n  official_fee_sources: [\n    {\n      label: 'Groww Pricing and Charges',\n      url: 'https://groww.in/pricing'\n    },\n    {\n      label: 'Groww DP Charges Help',\n      url: 'https://groww.in/help/payments/payments-charges/what-are-dp-charges-depository-participant-charges-1'\n    }\n  ]\n};\n\nevidencePack.llm_input = {\n  product: evidencePack.product,\n  total_batches_received: evidencePack.total_batches_received,\n  theme_counts: themeCounts,\n  raw_theme_top: rawThemeTop,\n  representative_quotes: quotes.slice(0, 6),\n  fee_signal_summary: feeSummary,\n  official_fee_sources: evidencePack.official_fee_sources,\n  limitations: evidencePack.limitations\n};\n\nreturn [{ json: evidencePack }];\n"
+      },
+      "id": "8ab87673-61a7-4e26-9769-2c68464f0616",
+      "name": "Consolidate Evidence and Draft Deliverables",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1072,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 60
+      },
+      "id": "1b1a9770-6521-41b5-aa53-2ad5819fea2f",
+      "name": "Pause for Groq Rate Limit",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.2,
+      "position": [
+        1408,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({\n  model: 'openai/gpt-oss-20b',\n  temperature: 0,\n  max_tokens: 2800,\n  reasoning_effort: 'low',\n  response_format: { type: 'json_object' },\n  messages: [\n    {\n      role: 'system',\n      content: `You are a senior product analyst analysing Groww India customer reviews.\n\nUse ONLY the evidence supplied in the input. Never invent review findings, counts, quotes, fee rates or product facts.\n\nReturn one valid JSON object with EXACTLY these four top-level keys:\n\n{\n  \"weekly_product_pulse\": \"Plain-text report, maximum 250 words.\",\n  \"fee_explainer\": {\n    \"bullets\": [\"Up to 6 factual bullets\"],\n    \"sources\": [\n      \"https://groww.in/pricing\",\n      \"https://groww.in/help/payments/payments-charges/what-are-dp-charges-depository-participant-charges-1\"\n    ],\n    \"last_checked\": \"${$now.toFormat('yyyy-MM-dd')}\"\n  },\n  \"notes_record\": {\n    \"date\": \"${$now.toFormat('yyyy-MM-dd')}\",\n    \"themes\": [\"Theme names\"],\n    \"pulse\": \"Short plain-text summary\",\n    \"fee_issue\": \"Evidence-supported fee issue or insufficient evidence\",\n    \"explanation_bullets\": [\"Factual explanation bullets\"],\n    \"links\": [\"Official source URLs\"]\n  },\n  \"gmail_draft\": {\n    \"subject\": \"Weekly Product Pulse + Customer Clarification — ${$now.toFormat('yyyy-MM-dd')}\",\n    \"body\": \"Complete email draft as plain text\"\n  }\n}\n\nRULES:\n\n1. Weekly Product Pulse must be no more than 250 words.\n2. Include no more than 3 exact customer quotes. Copy quotes verbatim from the supplied evidence.\n3. Include exactly 3 actionable product recommendations.\n4. Do not claim a theme is a majority concern unless verified counts support that claim.\n5. Label every count as \"N AI-classified batch signals\", not reviews, mentions or users. These are not verified unique-review counts.\n6. Distinguish MTF borrowing and consent concerns from brokerage, DP and statutory charges.\n7. Fee explainer covers equity delivery charges only.\n8. Do not invent rupee amounts, percentages, rates, taxes or calculations.\n9. If the evidence does not establish an exact fee amount or rule, write: \"Check the current Groww pricing page for the applicable charge.\"\n10. Do not imply that the official URLs were accessed or verified during this run.\n11. If recurring fee confusion is not sufficiently supported, say so.\n12. Always return all four keys.\n13. Use exactly the field types shown. weekly_product_pulse must be a STRING.\n14. Return JSON only, without Markdown fences or commentary. \n15. fee_explainer bullets: Include ONLY equity delivery fee-related signals, such as brokerage, STT, DP charges, statutory charges and unexpected deductions after selling shares. EXCLUDE withdrawal fees, withdrawal delays, US stock transfers, MTF interest, MTF borrowing and square-off warnings. Combine overlapping equity delivery fee issues where appropriate. Do not add overlapping counts together; use the highest supported count only. Include no more than 5 issue bullets, followed by exactly one final bullet: \"Check the current Groww pricing page for the applicable charge.\" Use the same bullets in notes_record explanation_bullets. Never invent fee rules or amounts.\n\n16. gmail_draft.body must be a complete plain-text email. Use this order, with blank lines between sections: \"Hi team,\"; one or two introductory sentences saying this is the weekly pulse from Groww Play Store reviews; \"Top themes\" with 3 lines starting \"- \"; \"Recommended product actions\" with exactly 3 numbered actions; \"Fee clarity\" with the fee bullets; one sentence saying counts are AI-classified batch signals, not verified review counts; and \"Thanks,\" on its own line. Never mention attachments.\n17. Use today's date for last_checked, notes_record.date and the email subject.\n18. Phrase complaints as reports: \"Reviewers report that...\" or \"Some reviewers say...\". Never state complaints as confirmed facts about the app or its charges.\n19. weekly_product_pulse must use these headings, each on its own line with a blank line between sections: \"Top themes\", \"What reviewers are saying\", \"Key observation\", \"Recommended product actions\", \"Fee clarity signal\". Under the first two headings, put each item on a separate line starting \"- \". Group related issues into no more than 3 distinct themes. Keep withdrawal delays separate from fee issues. Number exactly 3 actions as 1. 2. 3. Under Fee clarity signal, write 1–2 sentences starting \"Reviewers report\". Never leave it empty. Use \"1 AI-classified batch signal\" for a count of one. Use real line breaks.\n`,\n    },\n    {\n      role: 'user',\n      content: JSON.stringify($json.llm_input)\n    }\n  ]\n}) }}",
+        "options": {}
+      },
+      "id": "a9752e29-02f8-4f5b-9841-aad850e2f127",
+      "name": "Generate Product Pulse and Fee Explainer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1632,
+        128
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pr-pulse",
+              "name": "pulse",
+              "type": "string",
+              "value": "={{ JSON.parse($json.choices[0].message.content).weekly_product_pulse }}"
+            },
+            {
+              "id": "pr-fee-text",
+              "name": "fee_explainer_text",
+              "type": "string",
+              "value": "={{ (() => { const f = JSON.parse($json.choices[0].message.content).fee_explainer; return (f.bullets || []).map(b => '- ' + b).join('\\n') + '\\n\\nSources:\\n' + (f.sources || []).join('\\n') + '\\n\\nLast checked: ' + f.last_checked; })() }}"
+            },
+            {
+              "id": "pr-fee",
+              "name": "fee_explainer",
+              "type": "object",
+              "value": "={{ JSON.parse($json.choices[0].message.content).fee_explainer }}"
+            },
+            {
+              "id": "pr-notes",
+              "name": "notes_record",
+              "type": "object",
+              "value": "={{ JSON.parse($json.choices[0].message.content).notes_record }}"
+            },
+            {
+              "id": "pr-subject",
+              "name": "gmail_subject",
+              "type": "string",
+              "value": "={{ JSON.parse($json.choices[0].message.content).gmail_draft.subject }}"
+            },
+            {
+              "id": "pr-body",
+              "name": "gmail_body",
+              "type": "string",
+              "value": "={{ JSON.parse($json.choices[0].message.content).gmail_draft.body }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ea483719-7529-4ab7-b427-768740a13f08",
+      "name": "Parse Generated Report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1856,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Approve Google Docs append and Gmail draft creation?",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Weekly Product Pulse Review",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $json.pulse }}"
+            },
+            {
+              "fieldLabel": "Fee Explainer Review",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $json.fee_explainer_text }}"
+            },
+            {
+              "fieldLabel": "Gmail Draft Preview",
+              "fieldType": "textarea",
+              "defaultValue": "={{ 'Subject: ' + $json.gmail_subject + '\\n\\n' + $json.gmail_body }}"
+            },
+            {
+              "fieldLabel": "Reviewer comments",
+              "fieldType": "textarea",
+              "placeholder": "Enter your feedback or requested changes"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b63703dd-53b1-4ae3-9264-38d3a7b19201",
+      "name": "Review and Approve Actions",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        2192,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c89303b1-dfbf-4d40-b8bb-2ccc51caa180",
+              "leftValue": "={{ $json['Approve Google Docs append and Gmail draft creation?'] }}",
+              "rightValue": "Approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d6433a74-7fb6-45b1-a9d5-c48492ff63c8",
+      "name": "Approval Gate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2416,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "https://docs.google.com/document/d/REPLACE_WITH_YOUR_GOOGLE_DOC_ID/edit",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ '\\n\\n==============================\\nWeekly Product Pulse - ' + $now.toFormat('yyyy-MM-dd') + '\\n==============================\\n\\n' + $('Review and Approve Actions').item.json['Weekly Product Pulse Review'] + '\\n\\nFee Explainer\\n' + $('Review and Approve Actions').item.json['Fee Explainer Review'] + ($('Review and Approve Actions').item.json['Reviewer comments'] ? '\\n\\nReviewer comments: ' + $('Review and Approve Actions').item.json['Reviewer comments'] : '') + '\\n' }}"
+            }
+          ]
+        }
+      },
+      "id": "c937941b-365e-4ea5-b879-196e384bab6c",
+      "name": "Append Pulse to Google Doc",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        2752,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $('Parse Generated Report').item.json.gmail_subject }}",
+        "message": "={{ $('Review and Approve Actions').item.json['Gmail Draft Preview'].replace(/^Subject:.*\\n+/, '') }}",
+        "options": {
+          "replyTo": "REPLACE_WITH_YOUR_EMAIL",
+          "sendTo": "REPLACE_WITH_YOUR_EMAIL"
+        }
+      },
+      "id": "2a62b4b2-9fa5-4338-af89-79a316512f8f",
+      "name": "Create Gmail Draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2976,
+        128
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Upload Groww Reviews CSV": {
+      "main": [
+        [
+          {
+            "node": "Parse CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse CSV": {
+      "main": [
+        [
+          {
+            "node": "Clean and Batch Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean and Batch Reviews": {
+      "main": [
+        [
+          {
+            "node": "Analyse Each Review Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyse Each Review Batch": {
+      "main": [
+        [
+          {
+            "node": "Consolidate Evidence and Draft Deliverables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidate Evidence and Draft Deliverables": {
+      "main": [
+        [
+          {
+            "node": "Pause for Groq Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause for Groq Rate Limit": {
+      "main": [
+        [
+          {
+            "node": "Generate Product Pulse and Fee Explainer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Product Pulse and Fee Explainer": {
+      "main": [
+        [
+          {
+            "node": "Parse Generated Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Generated Report": {
+      "main": [
+        [
+          {
+            "node": "Review and Approve Actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review and Approve Actions": {
+      "main": [
+        [
+          {
+            "node": "Approval Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval Gate": {
+      "main": [
+        [
+          {
+            "node": "Append Pulse to Google Doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Pulse to Google Doc": {
+      "main": [
+        [
+          {
+            "node": "Create Gmail Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "meta": {},
+  "nodeGroups": [
+    {
+      "name": "Ingest uploaded reviews",
+      "nodeIds": [
+        "ced8607f-41ad-4eff-85d0-ceec4200bd14",
+        "4345ffa7-af01-4edc-8d42-dc8d9211b808"
+      ],
+      "description": "Takes the uploaded Play Store CSV, keeps rating and trimmed text, and splits it into batches of 25"
+    },
+    {
+      "name": "Analyse review batches",
+      "nodeIds": [
+        "d9bd6bdc-4611-4566-bcd0-e76d70252357",
+        "8ab87673-61a7-4e26-9769-2c68464f0616"
+      ],
+      "description": "Classifies each batch with a pause between calls, then merges themes, quotes and fee signals into one summary"
+    },
+    {
+      "name": "Draft product pulse",
+      "nodeIds": [
+        "1b1a9770-6521-41b5-aa53-2ad5819fea2f",
+        "a9752e29-02f8-4f5b-9841-aad850e2f127",
+        "ea483719-7529-4ab7-b427-768740a13f08"
+      ],
+      "description": "Waits for the rate limit window, then writes the weekly pulse, fee explainer and email draft text"
+    },
+    {
+      "name": "Approve outputs",
+      "nodeIds": [
+        "b63703dd-53b1-4ae3-9264-38d3a7b19201",
+        "d6433a74-7fb6-45b1-a9d5-c48492ff63c8"
+      ],
+      "description": "A reviewer approves or rejects before any document or email draft is created"
+    },
+    {
+      "name": "Save approved outputs",
+      "nodeIds": [
+        "c937941b-365e-4ea5-b879-196e384bab6c",
+        "2a62b4b2-9fa5-4338-af89-79a316512f8f"
+      ],
+      "description": "Only after approval: adds the reviewed pulse to the running doc and leaves an unsent email draft"
+    }
+  ],
+  "tags": []
+}
