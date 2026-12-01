@@ -1,87 +1,48 @@
-# Groww Review Intelligence — AI Workflow Prototype
+# Groww Review Intelligence — Completed n8n Workflow
 
-An n8n workflow prototype that turns Groww app reviews into evidence-backed product insights and human-approved follow-up actions.
-
-## Problem
-
-Product teams receive large volumes of app reviews, but manually identifying recurring issues, separating evidence from assumptions, and translating feedback into actionable updates is slow.
-
-This prototype processes a CSV of customer reviews, uses Groq for AI-assisted analysis, and prepares a weekly Product Pulse and a factual fee-confusion explainer for human review.
+An n8n workflow that analyses uploaded Groww Google Play reviews and prepares a weekly product pulse, an evidence-based equity-delivery fee explainer, a human approval step, a Google Docs update and an unsent Gmail draft.
 
 ## Workflow
 
-1. Upload a CSV of normalized app reviews through the n8n form.
-2. Parse, clean and batch the reviews (25 reviews per batch; review text is trimmed before analysis).
-3. Send batches to Groq for structured theme and evidence extraction.
-4. Consolidate the batch results.
-5. Generate a weekly Product Pulse and Fee Explainer.
-6. Pause for human review and an explicit approve/reject decision.
-7. On approval, append the approved content to Google Docs and create a Gmail draft. The workflow does not send email.
+1. Upload a normalized Groww reviews CSV through an n8n form.
+2. Parse the CSV, retain ratings and review text, and split reviews into batches of 25.
+3. Send each batch to Groq for structured theme, fee-confusion and quote extraction.
+4. Consolidate the batch evidence and generate the Product Pulse, Fee Explainer and email draft.
+5. Present the outputs in a human review form.
+6. Continue only when the reviewer selects **Approve**.
+7. Append the reviewed outputs to the configured Google Doc.
+8. Create an unsent Gmail draft. The workflow does not send email.
 
-## Tech stack
+## Project status
 
-- **n8n** — workflow orchestration, upload form, approval gate and integrations.
-- **Groq API** — LLM-powered review analysis and report generation.
-- **Google Docs** — append approved product update.
-- **Gmail** — create a draft for human editing; no automatic sending.
-- **GitHub** — version-controlled project files and sanitized workflow export.
+The workflow has been built and tested by the project owner. It contains 12 n8n nodes covering CSV ingestion, Groq analysis, report generation, human approval, Google Docs append and Gmail draft creation.
+
+The public repository contains the project documentation, sample data and source list. The live workflow remains in the owner's n8n workspace. A shareable workflow export should be sanitized before publication: remove webhook IDs, credential IDs, private document identifiers, email addresses and other account-specific details. Reconnect credentials and configure destination details after importing.
 
 ## Repository contents
 
-- `data/sample_reviews.csv` — 10-row sample dataset (2 reviews per rating).
-- `sources/source-list.md` — public review and official Groww reference URLs.
-- `workflow/groww-review-intelligence.n8n.json` — sanitized n8n workflow export (add after verifying the committed file).
-- `workflow/EXPORT_WORKFLOW.md` — workflow export, import and credential setup notes.
-- `PROJECT_STATUS.md` — implementation and validation status.
-- `render.yaml` — optional Render Blueprint experiment; Render is not required if using n8n Cloud.
+- `data/sample_reviews.csv` — 10-row example dataset.
+- `sources/source-list.md` — review and official Groww reference URLs.
+- `workflow/EXPORT_WORKFLOW.md` — safe export/import and credential guidance.
+- `PROJECT_STATUS.md` — implementation status.
 
-The supplied source export contains 2,126 records across 43 batches, dated 6 September 2026 to 25 November 2026. The repository's sample CSV is only a small illustrative subset; the full raw export is not committed.
+## Setup and credentials
 
-## Setup
+Use n8n Cloud or a self-hosted n8n instance. The workflow uses:
+- Groq API credential for review analysis and report generation.
+- Google Docs OAuth2 credential for appending approved content.
+- Gmail OAuth2 credential for creating an unsent draft.
 
-### Prerequisites
+After importing a sanitized export, reconnect these credentials in n8n and configure the Google Doc and recipient email in the relevant nodes. Never commit API keys, OAuth tokens, credential exports, private webhook URLs or personal account details.
 
-- n8n Cloud or a self-hosted n8n instance.
-- Groq API key.
-- Google Docs and Gmail OAuth credentials connected in n8n.
-- CSV with review fields such as `review_id`, `date`, `rating`, `text`, `app_version`, `language` and `country`.
+## Evidence and limitations
 
-### Configure
-
-1. Import the sanitized workflow JSON into n8n.
-2. Create an n8n Header Auth credential for Groq:
-   - Header name: `Authorization`
-   - Header value: `Bearer YOUR_GROQ_API_KEY`
-3. Attach the credential to the Groq HTTP Request nodes. Never hardcode or commit the API key.
-4. Connect Google Docs and Gmail OAuth credentials.
-5. Replace the Google Doc ID and email placeholders in the relevant nodes with your own values.
-6. Run a small test using `data/sample_reviews.csv`.
-7. Test both approval and rejection paths. Confirm that rejection does not append a document or create a draft.
-8. Confirm that approval appends the expected content and creates a Gmail draft without sending it.
-9. Only activate the workflow after successful end-to-end tests.
-
-## Human approval and safety
-
-The workflow contains a **Review and Approve Actions** form followed by an **Approval Gate**. The Google Docs append and Gmail draft nodes are downstream of approval. Gmail is configured to create a draft, not send a message.
-
-Do not claim the integrations are operational until credentials are connected and the approval paths have been tested in the target n8n instance.
-
-## Analysis guardrails and limitations
-
-- Customer reviews are qualitative signals, not proof that a fee was incorrectly charged.
-- Theme counts from AI batch analysis may overlap and should not be represented as unique-customer counts unless deduplicated.
+- The workflow processes the CSV supplied through its upload form; the repository's sample CSV is only a small example.
+- AI theme counts are summed batch evidence signals, not verified unique-review counts.
 - Verify verbatim quotes against source reviews before publication.
-- Fee explanations must be checked against current official Groww pricing/help pages and include source links and a last-checked date.
-- The 2,126-review full-dataset run has not been confirmed end-to-end.
-- The sample CSV is not representative of the complete source export.
+- Fee explanations must use the linked official Groww sources and must not invent rates or amounts.
+- The workflow's Gmail action creates a draft only; it does not send email.
 
 ## Hosting
 
-The simplest deployment for this project is n8n Cloud. A self-hosted n8n instance can also run on Render, Railway, PikaPods or a VPS, but requires persistent storage, secure configuration and ongoing maintenance. A Streamlit app would be a separate optional dashboard, not a replacement for the n8n automation.
-
-## Security
-
-- Never commit API keys, OAuth tokens, credential exports, personal data or n8n encryption keys.
-- Store credentials in n8n Credentials.
-- Do not publish the full raw review export unless source terms and privacy implications have been checked.
-- Keep public form URLs private unless public submissions are intended.
+The automation runs in n8n. Render, Railway, Streamlit or another hosting platform is not required for this project when using the existing n8n Cloud workspace.
