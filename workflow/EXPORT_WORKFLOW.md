@@ -1,6 +1,6 @@
 # Workflow export and import
 
-The Groww Review Intelligence application is hosted directly in n8n Cloud. The n8n form trigger is the primary upload interface; a separate Streamlit or other frontend host is not required.
+The Groww Review Intelligence application is hosted directly in n8n Cloud. Use the n8n form trigger as the primary upload interface.
 
 ## Before sharing an export publicly
 
