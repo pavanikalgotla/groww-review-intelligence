@@ -1,6 +1,6 @@
 # Project status
 
-**Hosting: n8n Cloud.** The n8n workflow is the application and user interface; there is no separate Streamlit frontend.
+**Hosting: n8n Cloud.** The workflow provides CSV upload, AI analysis, human review, and approved downstream actions.
 
 | Component | Status |
 |---|---|
@@ -14,7 +14,6 @@
 | Append approved output to Google Docs | Implemented |
 | Create unsent Gmail draft | Implemented |
 | Automatic email sending | Not included |
-| Separate Streamlit frontend | Removed; not required |
 | Live workflow | Maintained in the project owner's n8n Cloud workspace |
 
 The sanitized workflow export is stored at `workflow/groww-review-intelligence.n8n.json`. Reconnect credentials and configure account-specific destinations after importing. The live n8n workspace remains the source of truth for credentials and active configuration.
