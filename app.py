@@ -1,4 +1,3 @@
-import json
 import os
 
 import requests
@@ -17,7 +16,7 @@ with st.sidebar:
     st.subheader("How it works")
     st.markdown(
         "1. Upload a Groww reviews CSV.\n"
-        "2. The existing n8n + Groq workflow analyses the reviews.\n"
+        "2. The n8n + Groq workflow analyses the reviews.\n"
         "3. Review the generated product insights and fee explainer.\n"
         "4. Human approval controls downstream document and email actions."
     )
@@ -32,14 +31,15 @@ uploaded = st.file_uploader(
 )
 
 webhook_url = st.secrets.get("N8N_WEBHOOK_URL", os.getenv("N8N_WEBHOOK_URL", "")).strip()
+webhook_secret = st.secrets.get("N8N_WEBHOOK_SECRET", os.getenv("N8N_WEBHOOK_SECRET", "")).strip()
 
 if uploaded is not None:
     st.success(f"Ready to analyse: {uploaded.name}")
     if st.button("Analyse reviews", type="primary", use_container_width=True):
-        if not webhook_url:
+        if not webhook_url or not webhook_secret:
             st.error(
-                "The n8n connection has not been configured yet. "
-                "Add N8N_WEBHOOK_URL to Streamlit secrets after the n8n webhook endpoint is ready."
+                "The n8n connection is not configured yet. "
+                "Add N8N_WEBHOOK_URL and N8N_WEBHOOK_SECRET in Streamlit app secrets."
             )
         else:
             with st.spinner("Sending the CSV to the Groww Review Intelligence workflow…"):
@@ -47,6 +47,7 @@ if uploaded is not None:
                     uploaded.seek(0)
                     response = requests.post(
                         webhook_url,
+                        headers={"X-Webhook-Secret": webhook_secret},
                         files={"Groww_Reviews_CSV": (uploaded.name, uploaded.getvalue(), "text/csv")},
                         data={"fileName": uploaded.name},
                         timeout=300,
@@ -94,9 +95,9 @@ if result is not None:
             st.markdown("### Customer voice")
             if isinstance(quotes, list):
                 for quote in quotes[:3]:
-                    text = quote.get("quote", "") if isinstance(quote, dict) else str(quote)
-                    if text:
-                        st.info(text)
+                    quote_text = quote.get("quote", "") if isinstance(quote, dict) else str(quote)
+                    if quote_text:
+                        st.info(quote_text)
             else:
                 st.write(quotes)
 
