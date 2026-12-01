@@ -53,7 +53,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        512,
+        496,
         128
       ]
     },
@@ -89,7 +89,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        848,
+        816,
         128
       ],
       "retryOnFail": true,
@@ -105,7 +105,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1072,
+        1040,
         128
       ]
     },
@@ -255,7 +255,7 @@
       "type": "n8n-nodes-base.form",
       "typeVersion": 1,
       "position": [
-        2192,
+        2432,
         128
       ]
     },
@@ -288,7 +288,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2416,
+        2656,
         128
       ]
     },
@@ -310,8 +310,8 @@
       "type": "n8n-nodes-base.googleDocs",
       "typeVersion": 2,
       "position": [
-        2752,
-        128
+        3024,
+        112
       ]
     },
     {
@@ -329,9 +329,41 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2976,
-        128
+        3248,
+        112
       ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2144,
+        128
+      ],
+      "id": "d70adc09-925d-4399-ab5a-9752cb6e3901",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "groww-review-upload",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "Groww_Reviews_CSV"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        336,
+        400
+      ],
+      "id": "a3027841-dcb4-4487-9627-38c7c20c9f2d",
+      "name": "Webhook1"
     }
   ],
   "pinData": {},
@@ -417,7 +449,7 @@
       "main": [
         [
           {
-            "node": "Review and Approve Actions",
+            "node": "Respond to Webhook",
             "type": "main",
             "index": 0
           }
@@ -456,6 +488,28 @@
           }
         ]
       ]
+    },
+    "Respond to Webhook": {
+      "main": [
+        [
+          {
+            "node": "Review and Approve Actions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Parse CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -464,7 +518,6 @@
     "binaryMode": "separate",
     "availableInMCP": true
   },
-  "meta": {},
   "nodeGroups": [
     {
       "name": "Ingest uploaded reviews",
