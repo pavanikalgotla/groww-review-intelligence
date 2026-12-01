@@ -4,7 +4,7 @@ An n8n Cloud application that turns uploaded Groww Google Play reviews into prod
 
 ## Hosting
 
-**The application runs directly in n8n Cloud.** There is no Streamlit frontend, separate web host, or external deployment required. Open the workflow in the project's n8n workspace and use its **Upload Groww Reviews CSV** form trigger to submit a review file.
+The application is hosted on **n8n Cloud**. Open the workflow in the project's n8n workspace and use the **Upload Groww Reviews CSV** form to submit a review file.
 
 ## How it works
 
@@ -16,7 +16,7 @@ An n8n Cloud application that turns uploaded Groww Google Play reviews into prod
 6. If approved, append the approved pulse to the configured Google Doc and create an **unsent Gmail draft**.
 7. If rejected, downstream Google Docs and Gmail actions do not run.
 
-The workflow also includes a webhook trigger for programmatic CSV uploads. The n8n form is the primary user interface.
+The workflow also includes a webhook trigger for programmatic CSV uploads.
 
 ## Repository contents
 
@@ -46,7 +46,3 @@ Configure the destination Google Doc and intended email recipient in their respe
 - Fee explanations should be checked against the linked official Groww sources; do not infer rates or amounts from review text.
 - The Gmail node creates a draft only. It does not send email automatically.
 - Human approval remains inside n8n.
-
-## Hosting and deployment
-
-No Streamlit, Render, Railway, Python runtime, or separate frontend deployment is required. n8n Cloud hosts the upload form, orchestration, approval step, and downstream actions.
