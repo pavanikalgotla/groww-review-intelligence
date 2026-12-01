@@ -1,65 +1,87 @@
 # Groww Review Intelligence — AI Workflow Prototype
 
-An n8n-based prototype that analyses public Groww Google Play reviews and prepares a weekly product pulse, customer-feedback themes and a fee-clarity summary for human review.
+An n8n workflow prototype that turns Groww app reviews into evidence-backed product insights and human-approved follow-up actions.
 
-## What it does
-1. Accepts a CSV upload of normalized Google Play reviews.
-2. Parses and cleans review rows.
-3. Batches reviews before sending them to Groq for AI-assisted classification.
-4. Consolidates theme evidence and drafts a weekly product pulse and fee explainer.
-5. Presents the generated output for human review and approval.
+## Problem
 
-The supplied source export contains 2,126 records across 43 batches, dated 6 September 2026 to 25 November 2026. This repository includes a small, 10-row example CSV, not the full export.
+Product teams receive large volumes of app reviews, but manually identifying recurring issues, separating evidence from assumptions, and translating feedback into actionable updates is slow.
+
+This prototype processes a CSV of customer reviews, uses Groq for AI-assisted analysis, and prepares a weekly Product Pulse and a factual fee-confusion explainer for human review.
+
+## Workflow
+
+1. Upload a CSV of normalized app reviews through the n8n form.
+2. Parse, clean and batch the reviews (25 reviews per batch; review text is trimmed before analysis).
+3. Send batches to Groq for structured theme and evidence extraction.
+4. Consolidate the batch results.
+5. Generate a weekly Product Pulse and Fee Explainer.
+6. Pause for human review and an explicit approve/reject decision.
+7. On approval, append the approved content to Google Docs and create a Gmail draft. The workflow does not send email.
+
+## Tech stack
+
+- **n8n** — workflow orchestration, upload form, approval gate and integrations.
+- **Groq API** — LLM-powered review analysis and report generation.
+- **Google Docs** — append approved product update.
+- **Gmail** — create a draft for human editing; no automatic sending.
+- **GitHub** — version-controlled project files and sanitized workflow export.
 
 ## Repository contents
-- `data/sample_reviews.csv` — small example dataset with 2 records for each rating from 1 to 5.
+
+- `data/sample_reviews.csv` — 10-row sample dataset (2 reviews per rating).
 - `sources/source-list.md` — public review and official Groww reference URLs.
-- `workflow/EXPORT_WORKFLOW.md` — how to export and add the actual n8n workflow JSON.
-- `PROJECT_STATUS.md` — current implementation status.
+- `workflow/groww-review-intelligence.n8n.json` — sanitized n8n workflow export (add after verifying the committed file).
+- `workflow/EXPORT_WORKFLOW.md` — workflow export, import and credential setup notes.
+- `PROJECT_STATUS.md` — implementation and validation status.
+- `render.yaml` — optional Render Blueprint experiment; Render is not required if using n8n Cloud.
 
-## How to run
+The supplied source export contains 2,126 records across 43 batches, dated 6 September 2026 to 25 November 2026. The repository's sample CSV is only a small illustrative subset; the full raw export is not committed.
+
+## Setup
+
 ### Prerequisites
-- n8n Cloud or a self-hosted n8n instance.
-- A Groq API key.
-- The exported n8n workflow JSON.
-- A CSV with columns: `review_id`, `date`, `rating`, `text`, `app_version`, `language`, `country`.
 
-### Setup
-1. Export the workflow from your n8n workspace using `workflow/EXPORT_WORKFLOW.md`.
-2. Import the JSON into n8n if setting up a fresh instance.
-3. Create an n8n Header Auth credential for Groq:
+- n8n Cloud or a self-hosted n8n instance.
+- Groq API key.
+- Google Docs and Gmail OAuth credentials connected in n8n.
+- CSV with review fields such as `review_id`, `date`, `rating`, `text`, `app_version`, `language` and `country`.
+
+### Configure
+
+1. Import the sanitized workflow JSON into n8n.
+2. Create an n8n Header Auth credential for Groq:
    - Header name: `Authorization`
    - Header value: `Bearer YOUR_GROQ_API_KEY`
-4. Attach that credential to the Groq HTTP Request node(s). Never hardcode the key or commit it.
-5. Check batch size and Groq rate limits before running the full dataset.
-6. Open the workflow upload form and submit `data/sample_reviews.csv` for a small test.
-7. Inspect the generated pulse, fee explainer and approval form before processing a larger file.
+3. Attach the credential to the Groq HTTP Request nodes. Never hardcode or commit the API key.
+4. Connect Google Docs and Gmail OAuth credentials.
+5. Replace the Google Doc ID and email placeholders in the relevant nodes with your own values.
+6. Run a small test using `data/sample_reviews.csv`.
+7. Test both approval and rejection paths. Confirm that rejection does not append a document or create a draft.
+8. Confirm that approval appends the expected content and creates a Gmail draft without sending it.
+9. Only activate the workflow after successful end-to-end tests.
 
-## Where human approval happens
-Human review happens at the n8n node named **Review and Approve Actions**, followed by the **Approval Gate** IF node. The reviewer inspects the generated pulse and chooses whether to proceed.
+## Human approval and safety
 
-**Important implementation status:** the approval form and gate exist in the workflow. Google Docs/Notes append and Gmail draft-creation actions have not yet been implemented and verified. Do not describe these actions as working yet. No email is auto-sent.
+The workflow contains a **Review and Approve Actions** form followed by an **Approval Gate**. The Google Docs append and Gmail draft nodes are downstream of approval. Gmail is configured to create a draft, not send a message.
 
-## Fee issue identified from reviews
-Review classifications and sample review text indicate customer confusion around brokerage and statutory charges, including questions about charges before order confirmation and deductions noticed after selling shares. Some reviews separately discuss withdrawal timing and MTF-related borrowing/consent; those should not be folded into the equity-delivery fee category.
+Do not claim the integrations are operational until credentials are connected and the approval paths have been tested in the target n8n instance.
 
-These are customer-reported concerns, not proof that Groww applied a charge incorrectly. AI-classified batch signals may overlap and are not verified unique-customer counts. Re-check official references before publishing any fee explanation.
+## Analysis guardrails and limitations
 
-## Limitations
-- Only a small sample CSV is included, not all 2,126 source records.
-- User-generated reviews may be incomplete, inaccurate or unrepresentative.
-- AI theme counts are batch-classification evidence signals and may overlap.
-- Verify verbatim quotes against source reviews.
-- Official pricing and help pages can change.
-- Full-dataset execution and end-to-end approval are not yet confirmed.
+- Customer reviews are qualitative signals, not proof that a fee was incorrectly charged.
+- Theme counts from AI batch analysis may overlap and should not be represented as unique-customer counts unless deduplicated.
+- Verify verbatim quotes against source reviews before publication.
+- Fee explanations must be checked against current official Groww pricing/help pages and include source links and a last-checked date.
+- The 2,126-review full-dataset run has not been confirmed end-to-end.
+- The sample CSV is not representative of the complete source export.
 
 ## Hosting
-Host the automation in **n8n Cloud** or a maintained self-hosted n8n instance. Render is not required for this n8n workflow. A separate Streamlit dashboard could be deployed on Render later.
 
-To publish the workflow: import the cleaned JSON, reconnect credentials in n8n, test the upload and approval path, and activate the workflow only after testing. Keep form/webhook URLs private unless public submissions are intended.
+The simplest deployment for this project is n8n Cloud. A self-hosted n8n instance can also run on Render, Railway, PikaPods or a VPS, but requires persistent storage, secure configuration and ongoing maintenance. A Streamlit app would be a separate optional dashboard, not a replacement for the n8n automation.
 
 ## Security
-- Never commit API keys, OAuth tokens, credential exports, personal data or n8n secrets.
-- Use n8n Credentials for API keys.
+
+- Never commit API keys, OAuth tokens, credential exports, personal data or n8n encryption keys.
+- Store credentials in n8n Credentials.
 - Do not publish the full raw review export unless source terms and privacy implications have been checked.
-- Inspect workflow JSON and remove secrets, credential values, private webhook URLs and personal data before committing.
+- Keep public form URLs private unless public submissions are intended.
